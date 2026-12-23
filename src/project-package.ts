@@ -1200,31 +1200,49 @@ export function parseProjectPackage(raw: string): ComicBookVideoProjectPackage {
       summary: optionalString(packageRecord.summary),
       ...(importedCreatedAt || importedUpdatedAt ? { createdAt: importedCreatedAt || importedUpdatedAt } : {}),
       ...(importedUpdatedAt || importedCreatedAt ? { updatedAt: importedUpdatedAt || importedCreatedAt } : {}),
-      scenes: sourceScenes.map((scene, index) =>
-        createSequence({
-          id: stableImportId('import-page', scene.id ?? scene.pageNumber ?? index + 1),
-          title: scene.title ?? `Sequence ${index + 1}`,
-          sourcePage: scene.pageNumber ?? index + 1,
-          sourcePanels: `1-${scene.panelCount ?? scene.panels?.length ?? 1}`,
-          runtimeSeconds: Math.max(8, (scene.panelCount ?? scene.panels?.length ?? 1) * 3),
-          transitionOut: scene.turnMoment ?? '',
-          motionPlan: scene.summary ?? 'Translate the page beat into camera and panel movement.',
-          beats: Array.isArray(scene.panels)
-            ? scene.panels.map((panel, panelIndex) =>
-                createBeat({
-                  id: stableImportId('import-panel', scene.id ?? index + 1, panel.id ?? panel.panelNumber ?? panelIndex + 1),
-                  label: `Panel ${panel.panelNumber ?? panelIndex + 1}`,
-                  sourcePanel: String(panel.panelNumber ?? panelIndex + 1),
-                  durationSeconds: 4,
-                  movement: panel.action ?? '',
-                  captionOverlay: panel.caption ?? '',
-                  narration: panel.dialogue ?? '',
-                  soundCue: '',
-                }),
-              )
-            : [],
-        }),
-      ),
+      scenes: sourceScenes.map((sceneValue, index) => {
+        const sceneLabel = `scenes[${index}]`
+        const scene = requireRecord(sceneValue, sceneLabel)
+        const sceneId = optionalString(scene.id)
+        const scenePageNumber =
+          typeof scene.pageNumber === 'number' && Number.isFinite(scene.pageNumber)
+            ? scene.pageNumber
+            : index + 1
+        const rawPanels = Array.isArray(scene.panels) ? scene.panels : []
+        const beats = rawPanels.map((panelValue, panelIndex) => {
+          const panel = requireRecord(panelValue, `${sceneLabel}.panels[${panelIndex}]`)
+          const panelId = optionalString(panel.id)
+          const panelNumber =
+            typeof panel.panelNumber === 'number' && Number.isFinite(panel.panelNumber)
+              ? panel.panelNumber
+              : panelIndex + 1
+          return createBeat({
+            id: stableImportId('import-panel', sceneId || index + 1, panelId || panelNumber),
+            label: `Panel ${panelNumber}`,
+            sourcePanel: String(panelNumber),
+            durationSeconds: 4,
+            movement: optionalString(panel.action),
+            captionOverlay: optionalString(panel.caption),
+            narration: optionalString(panel.dialogue),
+            soundCue: '',
+          })
+        })
+        const panelCount =
+          typeof scene.panelCount === 'number' && Number.isFinite(scene.panelCount) && scene.panelCount >= 0
+            ? Math.floor(scene.panelCount)
+            : beats.length
+
+        return createSequence({
+          id: stableImportId('import-page', sceneId || scenePageNumber),
+          title: optionalString(scene.title) || `Sequence ${index + 1}`,
+          sourcePage: scenePageNumber,
+          sourcePanels: panelCount > 0 ? `1-${panelCount}` : '',
+          runtimeSeconds: Math.max(8, panelCount * 3),
+          transitionOut: optionalString(scene.turnMoment),
+          motionPlan: optionalString(scene.summary) || 'Translate the page beat into camera and panel movement.',
+          beats,
+        })
+      }),
       notes: ['Imported from a comic-book package.'],
     })
   }
@@ -1245,7 +1263,8 @@ export function exportProjectPackage(project: ComicBookVideoProjectPackage) {
 }
 
 export function formatDuration(seconds: number) {
-  const minutes = Math.floor(seconds / 60)
-  const remainder = String(seconds % 60).padStart(2, '0')
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0
+  const minutes = Math.floor(safeSeconds / 60)
+  const remainder = String(safeSeconds % 60).padStart(2, '0')
   return `${minutes}:${remainder}`
 }
