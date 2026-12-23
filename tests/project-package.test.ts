@@ -14,6 +14,7 @@ import {
   createComicBookVideoProject,
   createRenderOrchestrationPlan,
   createRenderHandoffManifest,
+  formatDuration,
   parseProjectPackage,
   reorderProjectSequences,
   reorderSequenceBeats,
@@ -582,5 +583,54 @@ describe('comic book video import validation', () => {
     assert.equal(orchestrationSummary.passLabel, '4 orchestration passes')
     assert.equal(orchestrationSummary.taskLabel, '8 local tasks')
     assert.equal(orchestrationSummary.generationLabel, 'No media generated')
+  })
+
+  it('rejects null or non-object entries in comic-book imports with clear errors', () => {
+    assert.throws(
+      () =>
+        parseProjectPackage(
+          JSON.stringify({
+            formatVersion: 'creative-project-package-v1',
+            projectType: 'comic-book',
+            title: 'Broken Scenes',
+            scenes: [null],
+          }),
+        ),
+      /scenes\[0\] must be an object/,
+    )
+
+    assert.throws(
+      () =>
+        parseProjectPackage(
+          JSON.stringify({
+            formatVersion: 'creative-project-package-v1',
+            projectType: 'comic-book',
+            title: 'Broken Panels',
+            scenes: [{ id: 'p1', pageNumber: 1, title: 'Page 1', panels: [null] }],
+          }),
+        ),
+      /scenes\[0\]\.panels\[0\] must be an object/,
+    )
+  })
+
+  it('handles empty comic-book pages without emitting a 1-0 panel range', () => {
+    const imported = parseProjectPackage(
+      JSON.stringify({
+        formatVersion: 'creative-project-package-v1',
+        projectType: 'comic-book',
+        title: 'Silent Cover',
+        scenes: [{ id: 'cover', pageNumber: 1, title: 'Cover', panels: [] }],
+      }),
+    )
+
+    assert.equal(imported.scenes.length, 1)
+    assert.equal(imported.scenes[0]?.sourcePanels, '')
+    assert.equal(imported.scenes[0]?.beats.length, 0)
+  })
+
+  it('formats negative, non-finite, and fractional durations safely', () => {
+    assert.equal(formatDuration(-12), '0:00')
+    assert.equal(formatDuration(Number.NaN), '0:00')
+    assert.equal(formatDuration(63.6), '1:04')
   })
 })
